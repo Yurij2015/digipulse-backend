@@ -493,6 +493,7 @@ jobs:
         prepare-release-on-servers,
         run-before-hooks,
         activate-release,
+        build-docker-image,
       ]
     strategy:
       matrix:
