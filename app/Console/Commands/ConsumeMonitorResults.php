@@ -9,7 +9,7 @@ use App\Domain\Monitoring\UseCases\ProcessMonitoringResult;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Validator;
@@ -19,6 +19,12 @@ use Throwable;
 #[Description('Consume monitor results from Redis and persist them.')]
 class ConsumeMonitorResults extends Command
 {
+    private const int SUMMARY_EVERY = 500;
+
+    private int $processedSinceSummary = 0;
+
+    private float $lastSummaryAt = 0.0;
+
     public function handle(ProcessMonitoringResult $useCase): int
     {
         if (! config('monitoring.results_consumer.enabled', true)) {
@@ -26,6 +32,8 @@ class ConsumeMonitorResults extends Command
 
             return self::SUCCESS;
         }
+
+        $this->lastSummaryAt = microtime(true);
 
         if ($this->option('once')) {
             $this->consumeOnce($useCase);
@@ -43,12 +51,35 @@ class ConsumeMonitorResults extends Command
             $iterations++;
 
             if ($maxIterations > 0 && $iterations >= $maxIterations) {
+                $this->flushSummary(force: true);
                 $this->info("Reached {$maxIterations} iterations. Stopping to allow Supervisor to restart and reclaim memory.");
                 break;
             }
         }
 
         return self::SUCCESS;
+    }
+
+    private function flushSummary(bool $force = false): void
+    {
+        if ($this->processedSinceSummary === 0) {
+            return;
+        }
+
+        $elapsed = microtime(true) - $this->lastSummaryAt;
+        if (! $force && $this->processedSinceSummary < self::SUMMARY_EVERY && $elapsed < 60.0) {
+            return;
+        }
+
+        $this->info(sprintf(
+            '[%s] Processed %d monitor results in %.1fs',
+            now()->toDateTimeString(),
+            $this->processedSinceSummary,
+            max($elapsed, 0.1)
+        ));
+
+        $this->processedSinceSummary = 0;
+        $this->lastSummaryAt = microtime(true);
     }
 
     private function consumeOnce(ProcessMonitoringResult $useCase): void
@@ -76,7 +107,7 @@ class ConsumeMonitorResults extends Command
         unset($payload['_attempt']);
 
         $validator = Validator::make($payload, [
-            'configuration_id' => ['required', 'integer', 'exists:site_check_configurations,id'],
+            'configuration_id' => ['required', 'integer', 'min:1'],
             'status' => ['required', 'string', 'in:up,down,slow'],
             'response_time_ms' => ['nullable', 'integer'],
             'error_message' => ['nullable', 'string', 'max:1000'],
@@ -105,14 +136,14 @@ class ConsumeMonitorResults extends Command
         );
 
         try {
-            DB::transaction(static fn () => $useCase->execute($dto));
-
-            $this->info(sprintf(
-                '[%s] Successfully processed result for Configuration ID: %d (Status: %s)',
-                now()->toDateTimeString(),
-                $dto->configurationId,
-                $dto->status
-            ));
+            $useCase->execute($dto);
+            $this->processedSinceSummary++;
+            $this->flushSummary();
+        } catch (ModelNotFoundException) {
+            $this->warn(sprintf('Skipping monitor result for missing configuration_id=%d.', $dto->configurationId));
+            Log::warning('ConsumeMonitorResults: configuration not found, skipped', [
+                'configuration_id' => $dto->configurationId,
+            ]);
         } catch (Throwable $exception) {
             $retryPayload = $validated;
             $retryPayload['_attempt'] = $attempt + 1;

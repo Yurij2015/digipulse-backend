@@ -112,14 +112,6 @@ readonly class ProcessMonitoringResult
         mixed $confirmedDownAt,
     ): void {
         if ($status === 'down') {
-            Log::info('ProcessMonitoringResult: down result recorded', [
-                'configuration_id' => $configurationId,
-                'site_id' => $context['site_id'],
-                'consecutive_failures' => $consecutiveFailures,
-                'threshold' => $context['failure_threshold'] ?? self::DEFAULT_FAILURE_THRESHOLD,
-                'confirmed' => $confirmedDownAt !== null,
-            ]);
-
             // $confirmedDownAt was just stamped (previously null) → threshold crossed for the first time.
             if ($confirmedDownAt !== null && $context['confirmed_down_at'] === null) {
                 Log::warning('ProcessMonitoringResult: site confirmed down, sending alert', [
