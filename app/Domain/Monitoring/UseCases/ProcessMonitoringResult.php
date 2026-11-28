@@ -20,6 +20,9 @@ readonly class ProcessMonitoringResult
     // Fallback threshold used when the per-site value is missing from context.
     private const int DEFAULT_FAILURE_THRESHOLD = 3;
 
+    // Clamped to PostgreSQL signed smallint max so long-running outages never overflow.
+    private const int MAX_CONSECUTIVE_FAILURES = 32767;
+
     public function __construct(
         private SiteRepositoryInterface $siteRepository,
         private ResultRepositoryInterface $resultRepository,
@@ -88,7 +91,7 @@ readonly class ProcessMonitoringResult
             return [(int) $context['consecutive_failures'], $existingConfirmedAt];
         }
 
-        $consecutiveFailures = $context['consecutive_failures'] + 1;
+        $consecutiveFailures = min((int) $context['consecutive_failures'] + 1, self::MAX_CONSECUTIVE_FAILURES);
 
         // Preserve existing confirmed_down_at (raw DB string → Carbon); stamp when threshold is first reached.
         $existingConfirmedAt = $context['confirmed_down_at'] !== null

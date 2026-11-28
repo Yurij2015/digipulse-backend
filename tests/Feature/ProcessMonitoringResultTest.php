@@ -85,6 +85,26 @@ it('does not send another down alert when already confirmed down', function () {
     $this->useCase->execute($dto);
 });
 
+it('clamps consecutive failures at 32767 to prevent PostgreSQL smallint overflow', function () {
+    $this->context['last_status'] = 'down';
+    $this->context['consecutive_failures'] = 32767;
+    $this->context['confirmed_down_at'] = now()->subDays(30)->toISOString();
+
+    $this->siteRepository->shouldReceive('getConfigurationContext')
+        ->once()->with(5)->andReturn($this->context);
+    $this->siteRepository->shouldReceive('updateStatus')
+        ->once()->with(5, 'down', 32767, Mockery::not(null));
+    $this->resultRepository->shouldReceive('save')->once();
+    $this->alertService->shouldNotReceive('sendSiteDownAlert');
+    $this->alertService->shouldNotReceive('sendSiteUpAlert');
+    $this->cachePort->shouldNotReceive('clearUserSitesCache');
+
+    Event::fake();
+
+    $dto = new MonitoringResultData(configurationId: 5, status: 'down', responseTimeMs: 0, errorMessage: 'timeout');
+    $this->useCase->execute($dto);
+});
+
 it('sends a recovery alert when site comes up after a confirmed down', function () {
         $this->context['last_status'] = 'down';
     $this->context['consecutive_failures'] = 2;
