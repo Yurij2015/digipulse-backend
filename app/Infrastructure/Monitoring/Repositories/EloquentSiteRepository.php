@@ -27,8 +27,7 @@ readonly class EloquentSiteRepository implements SiteManagementRepositoryInterfa
         private EloquentSiteMapper $mapper,
         private EloquentConfigurationMapper $configurationMapper,
         private SiteStatsRepositoryInterface $statsRepository,
-    ) {
-    }
+    ) {}
 
     public function findById(int $id): ?DomainSite
     {
@@ -39,7 +38,7 @@ readonly class EloquentSiteRepository implements SiteManagementRepositoryInterfa
             'latestPingCheck',
         ])->find($id);
 
-        if (!$site) {
+        if (! $site) {
             return null;
         }
 
@@ -70,7 +69,7 @@ readonly class EloquentSiteRepository implements SiteManagementRepositoryInterfa
         $statsBySiteId = $this->statsRepository->loadForSites($siteIntervals);
 
         return $sites
-            ->map(fn(EloquentSite $site) => $this->mapper->toDomain(
+            ->map(fn (EloquentSite $site) => $this->mapper->toDomain(
                 $site,
                 $statsBySiteId[$site->id] ?? null,
                 $this->getCachedConfigurations($site->id),
@@ -81,8 +80,8 @@ readonly class EloquentSiteRepository implements SiteManagementRepositoryInterfa
     public function findIdsByUser(int $userId, ?int $projectId = null, ?int $siteId = null): array
     {
         return EloquentSite::where('user_id', $userId)
-            ->when($projectId !== null, fn($q) => $q->where('project_id', $projectId))
-            ->when($siteId !== null, fn($q) => $q->where('id', $siteId))
+            ->when($projectId !== null, fn ($q) => $q->where('project_id', $projectId))
+            ->when($siteId !== null, fn ($q) => $q->where('id', $siteId))
             ->pluck('id')
             ->toArray();
     }
@@ -153,7 +152,7 @@ readonly class EloquentSiteRepository implements SiteManagementRepositoryInterfa
     {
         $this->clearConfigurationsCache($id);
 
-        return (bool)EloquentSite::where('id', $id)->delete();
+        return (bool) EloquentSite::where('id', $id)->delete();
     }
 
     public function updateStatus(
@@ -189,28 +188,20 @@ readonly class EloquentSiteRepository implements SiteManagementRepositoryInterfa
             ->firstOrFail();
 
         return [
-            'site_id' => (int)$row->site_id,
-            'user_id' => (int)$row->user_id,
+            'site_id' => (int) $row->site_id,
+            'user_id' => (int) $row->user_id,
             'last_status' => $row->last_status,
-            'consecutive_failures' => (int)($row->consecutive_failures ?? 0),
+            'consecutive_failures' => (int) ($row->consecutive_failures ?? 0),
             'confirmed_down_at' => $row->confirmed_down_at,
-            'failure_threshold' => (int)($row->failure_threshold ?? 3),
+            'failure_threshold' => (int) ($row->failure_threshold ?? 3),
         ];
     }
 
-    public function findPage(int $userId, ?int $projectId, int $perPage, int $page, ?string $status = null): array
+    public function findPage(int $userId, ?int $projectId, int $perPage, int $page, ?string $status = null, ?string $search = null): array
     {
-        $sites = EloquentSite::where('user_id', $userId)
+        $sites = EloquentSite::query()
+            ->matchingListFilter($userId, $projectId, $status, $search)
             ->with(['latestCheck', 'latestHttpCheck', 'latestSslCheck', 'latestPingCheck'])
-            ->when($projectId !== null, fn($q) => $q->where('project_id', $projectId))
-            ->when($status !== null, function ($q) use ($status) {
-                $subquery = DB::raw('(SELECT status FROM check_results WHERE site_id = sites.id ORDER BY checked_at DESC, id DESC LIMIT 1)');
-                if ($status === 'pending') {
-                    $q->whereNull($subquery);
-                } else {
-                    $q->where($subquery, $status);
-                }
-            })
             ->latest()
             ->forPage($page, $perPage)
             ->get();
@@ -219,7 +210,7 @@ readonly class EloquentSiteRepository implements SiteManagementRepositoryInterfa
         $statsBySiteId = $this->statsRepository->loadForSites($siteIntervals);
 
         return $sites
-            ->map(fn(EloquentSite $site) => $this->mapper->toDomain(
+            ->map(fn (EloquentSite $site) => $this->mapper->toDomain(
                 $site,
                 $statsBySiteId[$site->id] ?? null,
                 $this->getCachedConfigurations($site->id),
@@ -227,21 +218,13 @@ readonly class EloquentSiteRepository implements SiteManagementRepositoryInterfa
             ->toArray();
     }
 
-    public function countByFilter(int $userId, ?int $projectId, ?string $status = null): int
+    public function countByFilter(int $userId, ?int $projectId, ?string $status = null, ?string $search = null): int
     {
-        $key = $this->sitesCacheKey($userId, $projectId, 'count', $status);
+        $key = $this->sitesCacheKey($userId, $projectId, 'count', $status, $search);
 
-        return Cache::remember($key, self::SITES_CACHE_TTL, static function () use ($userId, $projectId, $status) {
-            return EloquentSite::where('user_id', $userId)
-                ->when($projectId !== null, fn($q) => $q->where('project_id', $projectId))
-                ->when($status !== null, function ($q) use ($status) {
-                    $subquery = DB::raw('(SELECT status FROM check_results WHERE site_id = sites.id ORDER BY checked_at DESC, id DESC LIMIT 1)');
-                    if ($status === 'pending') {
-                        $q->whereNull($subquery);
-                    } else {
-                        $q->where($subquery, $status);
-                    }
-                })
+        return Cache::remember($key, self::SITES_CACHE_TTL, static function () use ($userId, $projectId, $status, $search) {
+            return EloquentSite::query()
+                ->matchingListFilter($userId, $projectId, $status, $search)
                 ->count();
         });
     }
@@ -279,20 +262,21 @@ readonly class EloquentSiteRepository implements SiteManagementRepositoryInterfa
 
             $counts = ['up' => 0, 'down' => 0, 'slow' => 0, 'pending' => 0];
             foreach ($rows as $row) {
-                $counts[$row->status] = (int)$row->cnt;
+                $counts[$row->status] = (int) $row->cnt;
             }
 
             return $counts;
         });
     }
 
-    private function sitesCacheKey(int $userId, ?int $projectId, string $suffix, ?string $status = null): string
+    private function sitesCacheKey(int $userId, ?int $projectId, string $suffix, ?string $status = null, ?string $search = null): string
     {
-        $gen = (int)Cache::get("user_sites_gen:{$userId}", 0);
+        $gen = (int) Cache::get("user_sites_gen:{$userId}", 0);
         $scope = $projectId !== null ? "project:{$projectId}" : 'all';
         $statusPart = $status !== null ? "status:{$status}" : 'all';
+        $searchPart = $search !== null && $search !== '' ? 'q:'.md5(mb_strtolower($search)) : 'q:none';
 
-        return "user_sites_v9:{$userId}:{$scope}:{$statusPart}:gen{$gen}:{$suffix}";
+        return "user_sites_v9:{$userId}:{$scope}:{$statusPart}:{$searchPart}:gen{$gen}:{$suffix}";
     }
 
     /** @return DomainConfiguration[] */
@@ -307,12 +291,12 @@ readonly class EloquentSiteRepository implements SiteManagementRepositoryInterfa
                     ->where('is_active', true)
                     ->with('checkType')
                     ->get()
-                    ->map(fn(SiteCheckConfiguration $c) => $this->configurationMapper->toDomain($c)->toArray())
+                    ->map(fn (SiteCheckConfiguration $c) => $this->configurationMapper->toDomain($c)->toArray())
                     ->toArray();
             }
         );
 
-        return array_map(fn(array $data) => $this->configurationMapper->arrayToDomain($data), $cached);
+        return array_map(fn (array $data) => $this->configurationMapper->arrayToDomain($data), $cached);
     }
 
     private function clearConfigurationsCache(int $siteId): void

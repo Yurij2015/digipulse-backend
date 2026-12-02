@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\Sites\StoreSiteRequest;
 use App\Http\Requests\Api\Sites\UpdateSiteRequest;
 use App\Http\Resources\SiteResource;
+use App\Models\Site;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -52,15 +53,17 @@ class SiteController extends Controller
         $projectId = $request->integer('project_id') ?: null;
         $perPage = min($request->integer('per_page', 10), 50);
         $page = max(1, $request->integer('page', 1));
-        
+
         $status = $request->query('status') ?: null;
-        if ($status && !in_array($status, ['up', 'down', 'slow', 'pending'], true)) {
+        if ($status && ! in_array($status, Site::LIST_STATUSES, true)) {
             $status = null;
         }
 
+        $search = mb_substr(trim((string) $request->query('search', '')), 0, 255) ?: null;
+
         $statusCounts = $this->siteRepository->getStatusCounts($userId, $projectId);
-        $total = $this->siteRepository->countByFilter($userId, $projectId, $status);
-        $sites = $this->siteRepository->findPage($userId, $projectId, $perPage, $page, $status);
+        $total = $this->siteRepository->countByFilter($userId, $projectId, $status, $search);
+        $sites = $this->siteRepository->findPage($userId, $projectId, $perPage, $page, $status, $search);
 
         $paginator = new LengthAwarePaginator(
             items: $sites,
