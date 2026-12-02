@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\EmailVerificationController;
 use App\Http\Controllers\Api\V1\Auth\PasswordResetController;
 use App\Http\Controllers\Api\V1\Auth\ProfileController;
+use App\Http\Controllers\Api\V1\BulkUpdateSiteIntervalController;
 use App\Http\Controllers\Api\V1\CheckTypeController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\KnowledgeBaseController;
@@ -67,6 +68,10 @@ Route::prefix('v1')->name('v1.')->group(function () {
             Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
             Route::put('/profile/password', [ProfileController::class, 'changePassword'])->name('profile.password');
 
+            // Must be registered before the resource so 'bulk-interval' is not bound as {site}.
+            Route::patch('sites/bulk-interval', BulkUpdateSiteIntervalController::class)
+                ->middleware('throttle:sites')
+                ->name('sites.bulk-interval');
             Route::apiResource('sites', SiteController::class)->except(['store', 'destroy']);
             Route::post('sites', [SiteController::class, 'store'])
                 ->middleware('throttle:sites')
