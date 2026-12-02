@@ -60,12 +60,12 @@ interface SiteManagementRepositoryInterface
      *
      * @return Site[]
      */
-    public function findPage(int $userId, ?int $projectId, int $perPage, int $page, ?string $status = null): array;
+    public function findPage(int $userId, ?int $projectId, int $perPage, int $page, ?string $status = null, ?string $search = null): array;
 
     /**
-     * Count total sites matching the user/project filter.
+     * Count total sites matching the user/project/status/search filter.
      */
-    public function countByFilter(int $userId, ?int $projectId, ?string $status = null): int;
+    public function countByFilter(int $userId, ?int $projectId, ?string $status = null, ?string $search = null): int;
 
     /**
      * Get status counts for all the user's sites via a single lightweight query.

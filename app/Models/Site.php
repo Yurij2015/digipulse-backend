@@ -16,6 +16,35 @@ class Site extends Model
 
     protected $fillable = ['user_id', 'project_id', 'name', 'url', 'update_interval', 'is_active'];
 
+    public const LIST_STATUSES = ['up', 'down', 'slow', 'pending'];
+
+    /**
+     * Filter used by the sites list and by "select all matching" bulk actions,
+     * so both always resolve to exactly the same set of sites.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder<self>  $query
+     */
+    public function scopeMatchingListFilter(
+        \Illuminate\Database\Eloquent\Builder $query,
+        int $userId,
+        ?int $projectId = null,
+        ?string $status = null,
+        ?string $search = null,
+    ): void {
+        $query->where('sites.user_id', $userId)
+            ->when($projectId !== null, fn ($q) => $q->where('sites.project_id', $projectId))
+            ->when($status !== null, function ($q) use ($status) {
+                $latestStatus = DB::raw('(SELECT status FROM check_results WHERE site_id = sites.id ORDER BY checked_at DESC, id DESC LIMIT 1)');
+                $status === 'pending'
+                    ? $q->whereNull($latestStatus)
+                    : $q->where($latestStatus, $status);
+            })
+            ->when($search !== null && $search !== '', function ($q) use ($search) {
+                $pattern = '%'.addcslashes($search, '%_\\').'%';
+                $q->where(fn ($q) => $q->where('sites.name', 'ilike', $pattern)->orWhere('sites.url', 'ilike', $pattern));
+            });
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
