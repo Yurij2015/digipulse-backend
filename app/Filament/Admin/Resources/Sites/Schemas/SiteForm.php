@@ -2,6 +2,7 @@
 
 namespace App\Filament\Admin\Resources\Sites\Schemas;
 
+use App\Filament\Admin\Resources\Sites\CheckIntervals;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -25,12 +26,7 @@ class SiteForm
                     ->maxLength(255)
                     ->suffixIcon('heroicon-m-globe-alt'),
                 Select::make('update_interval')
-                    ->options([
-                        60 => '1 minute',
-                        300 => '5 minutes',
-                        3600 => '1 hour',
-                        86400 => '1 day',
-                    ])
+                    ->options(CheckIntervals::options())
                     ->default(300)
                     ->required(),
                 Toggle::make('is_active')

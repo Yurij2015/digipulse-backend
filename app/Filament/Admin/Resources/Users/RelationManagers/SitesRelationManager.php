@@ -2,6 +2,8 @@
 
 namespace App\Filament\Admin\Resources\Users\RelationManagers;
 
+use App\Filament\Admin\Resources\Sites\Actions\ChangeCheckIntervalBulkAction;
+use App\Filament\Admin\Resources\Sites\CheckIntervals;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
@@ -52,6 +54,11 @@ class SitesRelationManager extends RelationManager
                 IconColumn::make('is_active')
                     ->boolean()
                     ->label('Active'),
+                TextColumn::make('update_interval')
+                    ->label('Interval')
+                    ->formatStateUsing(fn (?int $state): string => CheckIntervals::label($state))
+                    ->badge()
+                    ->sortable(),
                 TextColumn::make('uptime')
                     ->label('Uptime (30d)')
                     ->suffix('%')
@@ -64,6 +71,9 @@ class SitesRelationManager extends RelationManager
             ->filters([
                 //
             ])
+            ->paginated([25, 50, 100, 250])
+            ->defaultPaginationPageOption(50)
+            ->defaultSort('name')
             ->headerActions([
                 CreateAction::make(),
             ])
@@ -73,6 +83,7 @@ class SitesRelationManager extends RelationManager
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
+                    ChangeCheckIntervalBulkAction::make(),
                     DeleteBulkAction::make(),
                 ]),
             ]);
